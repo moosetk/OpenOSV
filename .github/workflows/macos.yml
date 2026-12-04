@@ -125,7 +125,7 @@ jobs:
           path: |
             ${{ env.VCPKG_ROOT }}/buildtrees/**/*.log
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 1
 
       # -----------------------------------------------------------------------
       #  Library, osvtool, tests.
@@ -136,12 +136,15 @@ jobs:
       # -k 0: keep going past the first failing file, so one run reports
       # every compile error instead of one.
       - name: Build
+        id: build
         run: cmake --build --preset ci-macos -- -k 0
 
       - name: Test
         run: ctest --preset ci-macos
 
+      # Version string is useful even when later tests fail.
       - name: Backend report
+        if: always() && steps.build.conclusion == 'success'
         run: build/ci-macos/bin/osvtool --version
 
       # -----------------------------------------------------------------------
@@ -192,7 +195,7 @@ jobs:
         run: ctest --preset macos-premiere
 
       - name: Skip the plug-ins (no SDK archive configured)
-        if: env.OSV_ADOBE_SDK_ARCHIVE_URL == ''
+        if: always() && env.OSV_ADOBE_SDK_ARCHIVE_URL == ''
         run: |
           echo "OSV_ADOBE_SDK_ARCHIVE_URL is not set, so the Premiere Pro plug-ins are not built here."
           echo "The library, osvtool and the SDK-free plug-in tests above ran; see docs/BUILDING_MAC.md."
@@ -203,8 +206,13 @@ jobs:
 
       # -----------------------------------------------------------------------
       #  The release zip.
+      #  Package after a successful compile even if the known macOS test
+      #  failures fire: OFX golden snapshots still list CUDA (Windows goldens
+      #  vs Metal on this runner), and one osvtool decode-replay invocation
+      #  fails with exit 127. Those do not mean the binaries were not built.
       # -----------------------------------------------------------------------
       - name: Package
+        if: always() && steps.build.conclusion == 'success'
         id: package
         run: |
           set -euo pipefail
@@ -218,9 +226,10 @@ jobs:
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the release zip
+        if: always() && steps.package.conclusion == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
           path: dist/${{ steps.package.outputs.name }}.zip
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
